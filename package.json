@@ -1,0 +1,16 @@
+{
+  "name": "lumina",
+  "private": true,
+  "version": "0.0.1",
+  "engines": { "node": ">=20", "pnpm": ">=9" },
+  "scripts": {
+    "dev": "pnpm --filter @lumina/web dev",
+    "build": "pnpm --filter @lumina/web build",
+    "test": "pnpm --filter @lumina/engine test",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

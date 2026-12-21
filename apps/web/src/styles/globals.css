@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Design tokens — Light ───────────────────────────────────────── */
+:root {
+  --color-canvas:  #FAF8F4;
+  --color-surface: #FFFFFF;
+  --color-ink:     #1B1D24;
+  --color-muted:   #6B6F7A;
+  --color-line:    #E7E2D9;
+  --color-accent:  #D9952B;
+  --color-success: #4F8A6B;
+  --color-danger:  #C0503B;
+}
+
+/* ── Design tokens — Dark ────────────────────────────────────────── */
+.dark {
+  --color-canvas:  #121316;
+  --color-surface: #1A1C21;
+  --color-ink:     #ECEAE6;
+  --color-muted:   #9A9EA8;
+  --color-line:    #2A2D34;
+  --color-accent:  #E8A93F;
+  --color-success: #6DB38E;
+  --color-danger:  #E0715C;
+}
+
+/* ── Arabic typography ───────────────────────────────────────────── */
+:lang(ar) {
+  font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  line-height: 1.7;
+}
+
+:lang(en) {
+  font-family: 'Inter', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+/* ── Base ────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  scroll-behavior: smooth;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100dvh;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Range input accent */
+input[type="range"] {
+  accent-color: var(--color-accent);
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
