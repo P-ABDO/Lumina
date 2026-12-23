@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'logo-light.png', 'logo-dark.png'],
       manifest: {
         name: 'Lumina · رُؤى',
         short_name: 'Lumina',

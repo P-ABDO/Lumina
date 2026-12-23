@@ -219,5 +219,50 @@
     "save": "Save",
     "close": "Close",
     "retry": "Try again"
+  },
+  "legal": {
+    "privacy_title": "Privacy Policy",
+    "terms_title": "Terms of Service",
+    "last_updated": "Last updated: December 23, 2026",
+    "auth_notice": "By continuing, you agree to our",
+    "and": "and",
+    "privacy_intro": "Lumina (رُؤى) is built for private photo competitions among friends. This Privacy Policy explains what data we collect, how it is used during contests, and how you control it.",
+    "privacy_sections": [
+      {
+        "heading": "1. Account & Profile Information",
+        "body": "When you create an account or sign in with Google, we store your email address, display name, and (when provided by Google) your profile avatar URL so other room members can recognize you."
+      },
+      {
+        "heading": "2. Photos, Votes & Anonymity",
+        "body": "Photos you upload are compressed on your device and stored in a private Supabase Storage bucket accessed via temporary signed URLs. Photo ownership is hidden during voting so members cannot see who uploaded a photo or rate their own photos. Final Hall of Fame results show aggregate scores and vote counts without revealing individual raters."
+      },
+      {
+        "heading": "3. Local Browser Storage",
+        "body": "We use browser storage solely to keep you signed in and remember your language (lumina-lang) and theme (lumina-theme) preferences. We do not use third-party advertising trackers."
+      },
+      {
+        "heading": "4. Retention & Deletion",
+        "body": "Rooms have a 7-day active window while competition records remain viewable. Hosts can delete a room at any time (permanently removing the room and its photos), remove a participant, or move a contestant to the audience (removing their photos from the contest). Members may also leave a room."
+      }
+    ],
+    "terms_intro": "By accessing or using Lumina (رُؤى), you agree to follow these Terms of Service when creating rooms, uploading photos, or voting in competitions.",
+    "terms_sections": [
+      {
+        "heading": "1. Accounts & Responsibility",
+        "body": "You are responsible for maintaining the security of your account and for all activity performed under it. Keep your display name respectful and accurate."
+      },
+      {
+        "heading": "2. Uploaded Photos & Content Rules",
+        "body": "You retain ownership of the photos you upload. By submitting a photo to a room, you grant Lumina permission to store and display it to members of that room for voting and Hall of Fame results. You must only upload photos you created or have permission to share, and you must not upload unlawful, abusive, or infringing content."
+      },
+      {
+        "heading": "3. Fair Play & Room Moderation",
+        "body": "Contestants may not rate their own photos or attempt to manipulate round outcomes. Room hosts have authority to manage participants—including removing members or moving contestants to the audience—at any stage of a contest."
+      },
+      {
+        "heading": "4. Service Availability",
+        "body": "Lumina is provided on an as-is basis without warranties of uninterrupted availability. We may update these terms or adjust features as the platform evolves."
+      }
+    ]
   }
 }

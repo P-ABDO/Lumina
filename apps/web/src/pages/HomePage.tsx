@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import i18n from '../i18n/config';
+import { BrandLogo } from '../components/ui/BrandLogo';
+import { FooterLinks } from '../components/layout/FooterLinks';
 
 /* ── Theme icons ─────────────────────────────────────────────── */
 const SunIcon = () => (
@@ -67,10 +69,7 @@ export default function HomePage() {
       {/* Top bar */}
       <header className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
         {/* Logo */}
-        <span className="font-display text-lg font-bold" style={{ color: 'var(--color-ink)' }}>
-          <span style={{ color: 'var(--color-accent)' }}>✦</span>{' '}
-          {isAr ? 'رُؤى' : 'Lumina'}
-        </span>
+        <BrandLogo size="sm" />
 
         <div className="flex items-center gap-2">
           {/* Theme toggle */}
@@ -174,6 +173,8 @@ export default function HomePage() {
           ))}
         </div>
       </main>
+
+      <FooterLinks className="px-4 py-6" />
     </div>
   );
 }

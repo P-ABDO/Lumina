@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
+import { BrandLogo } from '../../components/ui/BrandLogo';
 import { PageLayout } from '../../components/layout/PageLayout';
 
 type RoomInfo = {
@@ -153,11 +154,8 @@ export default function JoinPage() {
   return (
     <PageLayout hideNav centered>
       <div className="w-full max-w-sm">
-        <div
-          className="mb-6 text-center font-display text-2xl font-bold"
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <span style={{ color: 'var(--color-accent)' }}>✦</span> Lumina
+        <div className="mb-6 flex justify-center">
+          <BrandLogo size="md" />
         </div>
 
         {error ? (

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useAuth, markIntentionalSignOut } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { supabase } from '../../lib/supabase';
+import { BrandLogo } from '../ui/BrandLogo';
 
 const SunIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4">
@@ -77,11 +78,9 @@ export function Navbar() {
         {/* Logo */}
         <Link
           to="/"
-          className="flex items-center gap-1.5 font-display text-lg font-bold"
-          style={{ color: 'var(--color-ink)' }}
+          className="flex items-center"
         >
-          <span style={{ color: 'var(--color-accent)' }}>✦</span>
-          {isAr ? 'رُؤى' : 'Lumina'}
+          <BrandLogo size="sm" />
         </Link>
 
         {/* Desktop nav */}

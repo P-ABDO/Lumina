@@ -15,6 +15,8 @@ const ResultsPage      = lazy(() => import('./pages/room/ResultsPage'));
 const JoinPage         = lazy(() => import('./pages/room/JoinPage'));
 const ProfilePage      = lazy(() => import('./pages/ProfilePage'));
 const AdminPage        = lazy(() => import('./pages/admin/AdminPage'));
+const PrivacyPage      = lazy(() => import('./pages/legal/PrivacyPage'));
+const TermsPage        = lazy(() => import('./pages/legal/TermsPage'));
 const NotFoundPage     = lazy(() => import('./pages/NotFoundPage'));
 
 function LoadingScreen() {
@@ -60,6 +62,8 @@ export default function App() {
           <Route path="/join/:code"       element={<JoinPage />} />
           <Route path="/profile"          element={<ProfilePage />} />
           <Route path="/admin"            element={<AdminPage />} />
+          <Route path="/privacy"          element={<PrivacyPage />} />
+          <Route path="/terms"            element={<TermsPage />} />
           <Route path="*"                 element={<NotFoundPage />} />
         </Routes>
       </Suspense>

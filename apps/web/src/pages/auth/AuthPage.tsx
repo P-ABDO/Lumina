@@ -7,6 +7,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Card } from '../../components/ui/Card';
+import { BrandLogo } from '../../components/ui/BrandLogo';
 import { PageLayout } from '../../components/layout/PageLayout';
 
 type Mode = 'signin' | 'signup';
@@ -199,9 +200,8 @@ export default function AuthPage() {
 
         {/* Logo */}
         <div className="mb-8 text-center">
-          <Link to="/" className="inline-block font-display text-3xl font-bold" style={{ color: 'var(--color-ink)' }}>
-            <span style={{ color: 'var(--color-accent)' }}>✦</span>{' '}
-            {isAr ? 'رُؤى' : 'Lumina'}
+          <Link to="/" className="inline-flex items-center justify-center">
+            <BrandLogo size="lg" />
           </Link>
           <p className="mt-2 text-sm" style={{ color: 'var(--color-muted)' }}>
             {t('auth.subtitle')}
@@ -320,6 +320,17 @@ export default function AuthPage() {
             </button>
           </form>
         </Card>
+
+        <p className="mt-5 text-center text-xs" style={{ color: 'var(--color-muted)' }}>
+          {t('legal.auth_notice')}{' '}
+          <Link to="/terms" className="hover:underline" style={{ color: 'var(--color-accent)' }}>
+            {t('legal.terms_title')}
+          </Link>{' '}
+          {t('legal.and')}{' '}
+          <Link to="/privacy" className="hover:underline" style={{ color: 'var(--color-accent)' }}>
+            {t('legal.privacy_title')}
+          </Link>
+        </p>
       </div>
     </PageLayout>
   );
