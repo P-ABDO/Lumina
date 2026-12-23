@@ -1,7 +1,7 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../../lib/supabase';
+import { supabase, ensureFreshSession } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -31,7 +31,13 @@ export default function JoinPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const lookupRoom = useCallback(async () => {
+  // Prevent repeated lookups for the same (userId, code) — avoids infinite
+  // GET loops caused by auth token refresh events updating the `user` object.
+  const fetchedKeyRef = useRef<string | null>(null);
+
+  const userId = user?.id ?? null;
+
+  const lookupRoom = useCallback(async (force = false) => {
     const normalised = (code ?? '').toUpperCase().trim();
     if (!normalised) {
       setError(t('rooms.code_not_found'));
@@ -39,10 +45,14 @@ export default function JoinPage() {
       return;
     }
 
-    // Always refresh the JWT before querying so PostgREST sees
-    // the "authenticated" role. Without this, stale/unset tokens
-    // cause the "rooms: authenticated can read" policy to miss.
-    await supabase.auth.refreshSession().catch(() => null);
+    const key = `${userId ?? 'anon'}:${normalised}`;
+    if (!force && fetchedKeyRef.current === key) return;
+    fetchedKeyRef.current = key;
+
+    setLoading(true);
+
+    // Only refreshes if token is expired or within 120s of expiry
+    await ensureFreshSession().catch(() => false);
 
     const { data, error: err } = await supabase
       .from('rooms')
@@ -68,36 +78,32 @@ export default function JoinPage() {
 
     setAudienceCount(count ?? 0);
     setLoading(false);
-  }, [code, t]);
+  }, [code, userId, t]);
 
   useEffect(() => {
     if (authLoading) return;
 
-    // ── KEY FIX: Never query as anon ──────────────────────────────────────
-    // The rooms RLS policy is "TO authenticated", so an anon query always
-    // returns nothing → "Room not found" for non-logged-in users.
-    // Redirect to auth immediately; after login they come back via ?redirect.
-    if (!user) {
+    // Redirect to auth immediately before querying `rooms` ("TO authenticated" RLS)
+    if (!userId) {
       navigate(`/auth?redirect=/join/${code ?? ''}`, { replace: true });
       return;
     }
 
     void lookupRoom();
-  }, [authLoading, user, navigate, code, lookupRoom]);
+  }, [authLoading, userId, navigate, code, lookupRoom]);
 
   const handleJoin = async (role: JoinRole) => {
-    if (!user || !room) return;
+    if (!userId || !room) return;
     setJoining(role);
 
-    // Refresh token before writing
-    await supabase.auth.refreshSession().catch(() => null);
+    await ensureFreshSession().catch(() => false);
 
     // Check if already a member
     const { data: existing } = await supabase
       .from('room_members')
       .select('status, role')
       .eq('room_id', room.id)
-      .eq('user_id', user.id)
+      .eq('user_id', userId)
       .maybeSingle();
 
     if (existing) {
@@ -121,14 +127,13 @@ export default function JoinPage() {
 
     const { error: err } = await supabase.from('room_members').insert({
       room_id: room.id,
-      user_id: user.id,
+      user_id: userId,
       role,
       status: 'joined',
       joined_at: new Date().toISOString(),
     });
 
     if (err) {
-      // Translate common RLS errors into user-friendly messages
       if (err.message.includes('row-level security') || err.code === '42501') {
         setError(role === 'audience' ? t('join.audience_full') : t('join.contestant_blocked'));
       } else {
@@ -170,7 +175,7 @@ export default function JoinPage() {
             </div>
             <p className="mb-4" style={{ color: 'var(--color-muted)' }}>{error}</p>
             <div className="flex flex-col gap-2">
-              <Button onClick={() => { setError(''); void lookupRoom(); }} variant="secondary">
+              <Button onClick={() => { setError(''); void lookupRoom(true); }} variant="secondary">
                 {t('common.retry')}
               </Button>
               <Button onClick={() => navigate('/rooms')} variant="ghost">
@@ -180,7 +185,6 @@ export default function JoinPage() {
           </Card>
         ) : room ? (
           <Card>
-            {/* Room info */}
             <div className="mb-6 text-center">
               <div className="mb-3">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
@@ -197,10 +201,8 @@ export default function JoinPage() {
               </p>
             </div>
 
-            {/* Join options */}
             <div className="flex flex-col gap-3">
               {!isLive && (
-                /* Contestant join — only while collecting */
                 <Button
                   onClick={() => { void handleJoin('contestant'); }}
                   loading={joining === 'contestant'}
@@ -218,7 +220,6 @@ export default function JoinPage() {
                 </p>
               )}
 
-              {/* Audience join */}
               {room.max_audience > 0 ? (
                 <Button
                   variant="secondary"
@@ -232,7 +233,6 @@ export default function JoinPage() {
                     : t('join.audience_full')}
                 </Button>
               ) : (
-                /* max_audience = 0 means host disabled audience */
                 !isLive && (
                   <p className="text-center text-xs" style={{ color: 'var(--color-muted)' }}>
                     {t('join.no_audience_allowed')}

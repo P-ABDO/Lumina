@@ -189,7 +189,10 @@
     "no_round": "No active round found.",
     "host_next_round": "Advance to next round",
     "host_finish": "End contest",
-    "host_note": "As host you can advance rounds or end the contest at any time."
+    "host_note": "Rounds advance automatically once everyone finishes voting, or you can advance/end at any time.",
+    "fullscreen": "Fullscreen",
+    "exit_fullscreen": "Exit fullscreen",
+    "fullscreen_hint": "Tap photo or press F / Esc to close"
   },
   "results": {
     "contest_complete": "Contest complete — here are the final results!",

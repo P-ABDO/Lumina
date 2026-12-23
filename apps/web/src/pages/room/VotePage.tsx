@@ -20,7 +20,6 @@ type Room = {
   status: string;
   host_id: string;
   photos_per_member: number;
-  seconds_per_photo: number;
 };
 
 type RoundItem = {
@@ -44,35 +43,13 @@ type Vote = {
 };
 
 /* ── Component ───────────────────────────────────────────────── */
-async function signItems(raw: RoundItem[]): Promise<RoundItem[]> {
-  const paths = raw
-    .map((it) => it.photos?.storage_path ?? '')
-    .filter(Boolean);
-  if (paths.length === 0) return raw;
-
-  const { data } = await supabase.storage
-    .from('photos')
-    .createSignedUrls(paths, 3600); // 1-hour expiry
-
-  const urlMap = new Map<string, string>();
-  (data ?? []).forEach((entry) => {
-    if (entry.signedUrl && entry.path != null) urlMap.set(entry.path, entry.signedUrl);
-  });
-
-  return raw.map((it) => {
-    const signed = it.photos?.storage_path
-      ? urlMap.get(it.photos.storage_path)
-      : undefined;
-    // Only spread signedUrl when it has a value (exactOptionalPropertyTypes)
-    return signed != null ? { ...it, signedUrl: signed } : { ...it };
-  });
-}
-
 export default function VotePage() {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+
+  const userId = user?.id ?? null;
 
   const [room, setRoom] = useState<Room | null>(null);
   const [round, setRound] = useState<Round | null>(null);
@@ -85,103 +62,135 @@ export default function VotePage() {
   const [submitting, setSubmitting] = useState(false);
   const [hostBusy, setHostBusy] = useState(false);
   const [hostError, setHostError] = useState('');
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
-  const [deadline, setDeadline] = useState<Date | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Cache signed URLs across Realtime refreshes & coalesce concurrent fetches
+  const signedUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const inFlightRef = useRef(false);
+  const pendingRefetchRef = useRef(false);
+
+  const signItemsWithCache = useCallback(async (raw: RoundItem[]): Promise<RoundItem[]> => {
+    const cache = signedUrlCacheRef.current;
+    const missingPaths = raw
+      .map((it) => it.photos?.storage_path ?? '')
+      .filter((p) => p && !cache.has(p));
+
+    if (missingPaths.length > 0) {
+      const { data } = await supabase.storage
+        .from('photos')
+        .createSignedUrls(missingPaths, 3600);
+
+      (data ?? []).forEach((entry) => {
+        if (entry.signedUrl && entry.path != null) {
+          cache.set(entry.path, entry.signedUrl);
+        }
+      });
+    }
+
+    return raw.map((it) => {
+      const signed = it.photos?.storage_path ? cache.get(it.photos.storage_path) : undefined;
+      return signed != null ? { ...it, signedUrl: signed } : { ...it };
+    });
+  }, []);
 
   /* ── Fetch current round + items ── */
   const fetchData = useCallback(async () => {
-    if (!id || !user) return;
+    if (!id || !userId) return;
 
-    const [{ data: roomData }, { data: stateData }, { data: membersData }] = await Promise.all([
-      supabase.from('rooms').select('*').eq('id', id).single(),
-      supabase.from('room_state').select('*').eq('room_id', id).single(),
-      supabase
-        .from('room_members')
-        .select('user_id, role, status, locked, out_round, profiles(display_name)')
+    if (inFlightRef.current) {
+      pendingRefetchRef.current = true;
+      return;
+    }
+    inFlightRef.current = true;
+
+    try {
+      const [{ data: roomData }, { data: membersData }] = await Promise.all([
+        supabase.from('rooms').select('id, title, code, status, host_id, photos_per_member').eq('id', id).single(),
+        supabase
+          .from('room_members')
+          .select('user_id, role, status, locked, out_round, profiles(display_name)')
+          .eq('room_id', id)
+          .eq('status', 'joined'),
+      ]);
+
+      if (!roomData) {
+        navigate('/rooms', { replace: true });
+        return;
+      }
+
+      const mems = (membersData ?? []) as unknown as RoomMemberRow[];
+      if (!mems.some((m) => m.user_id === userId)) {
+        navigate('/rooms', { replace: true });
+        return;
+      }
+      setMembers(mems);
+
+      if (roomData.status === 'finished') {
+        navigate(`/room/${id}/results`);
+        return;
+      }
+      if (roomData.status !== 'live') {
+        navigate(`/room/${id}`);
+        return;
+      }
+
+      setRoom(roomData as Room);
+
+      // Get active round
+      const { data: roundData } = await supabase
+        .from('rounds')
+        .select('id, number, phase, contestants_in, qualifiers_out')
         .eq('room_id', id)
-        .eq('status', 'joined'),
-    ]);
+        .order('number', { ascending: false })
+        .limit(1)
+        .single();
 
-    if (!roomData) {
-      navigate('/rooms', { replace: true });
-      return;
+      if (!roundData) { setLoading(false); return; }
+      setRound(roundData as Round);
+
+      // Fetch round items, user's votes, and user's own photo IDs in parallel
+      const [{ data: itemsData }, { data: votesData }, { data: myPhotos }] = await Promise.all([
+        supabase
+          .from('round_items')
+          .select('position, photo_id, photos(storage_path)')
+          .eq('round_id', roundData.id)
+          .order('position', { ascending: true }),
+        supabase
+          .from('votes')
+          .select('photo_id, score')
+          .eq('round_id', roundData.id)
+          .eq('voter_id', userId),
+        supabase
+          .from('photo_owners')
+          .select('photo_id')
+          .eq('owner_id', userId),
+      ]);
+
+      const rawItems = (itemsData ?? []) as unknown as RoundItem[];
+      const signedItemsList = await signItemsWithCache(rawItems);
+      setItems(signedItemsList);
+      setCurrentPos((pos) => Math.min(pos, Math.max(0, signedItemsList.length - 1)));
+
+      const votesMap = new Map<string, number>();
+      (votesData ?? []).forEach((v: Vote) => votesMap.set(v.photo_id, v.score));
+      setMyVotes(votesMap);
+
+      const mySet = new Set<string>((myPhotos ?? []).map((p: { photo_id: string }) => p.photo_id));
+      setMyPhotoIds(mySet);
+
+      setLoading(false);
+    } finally {
+      inFlightRef.current = false;
+      if (pendingRefetchRef.current) {
+        pendingRefetchRef.current = false;
+        void fetchData();
+      }
     }
-
-    const mems = (membersData ?? []) as unknown as RoomMemberRow[];
-    if (!mems.some((m) => m.user_id === user.id)) {
-      navigate('/rooms', { replace: true });
-      return;
-    }
-    setMembers(mems);
-
-    if (roomData.status === 'finished') {
-      navigate(`/room/${id}/results`);
-      return;
-    }
-    if (roomData.status !== 'live') {
-      navigate(`/room/${id}`);
-      return;
-    }
-
-    setRoom(roomData as Room);
-
-    // Get active round
-    const { data: roundData } = await supabase
-      .from('rounds')
-      .select('*')
-      .eq('room_id', id)
-      .order('number', { ascending: false })
-      .limit(1)
-      .single();
-
-    if (!roundData) { setLoading(false); return; }
-    setRound(roundData as Round);
-
-    // Set countdown from state
-    if (stateData?.deadline_at) {
-      setDeadline(new Date(stateData.deadline_at));
-    }
-
-    // Get items for this round
-    const { data: itemsData } = await supabase
-      .from('round_items')
-      .select('position, photo_id, photos(storage_path)')
-      .eq('round_id', roundData.id)
-      .order('position', { ascending: true });
-
-    const rawItems = (itemsData ?? []) as unknown as RoundItem[];
-    // Generate signed URLs so private-bucket photos load correctly
-    const signedItemsList = await signItems(rawItems);
-    setItems(signedItemsList);
-    setCurrentPos((pos) => Math.min(pos, Math.max(0, signedItemsList.length - 1)));
-
-    // Get my existing votes for this round
-    const { data: votesData } = await supabase
-      .from('votes')
-      .select('photo_id, score')
-      .eq('round_id', roundData.id)
-      .eq('voter_id', user.id);
-
-    const votesMap = new Map<string, number>();
-    (votesData ?? []).forEach((v: Vote) => votesMap.set(v.photo_id, v.score));
-    setMyVotes(votesMap);
-
-    // Get my own photo IDs (I can't vote on them)
-    const { data: myPhotos } = await supabase
-      .from('photo_owners')
-      .select('photo_id')
-      .eq('owner_id', user.id);
-
-    const mySet = new Set<string>((myPhotos ?? []).map((p: { photo_id: string }) => p.photo_id));
-    setMyPhotoIds(mySet);
-
-    setLoading(false);
-  }, [id, user, navigate]);
+  }, [id, userId, navigate, signItemsWithCache]);
 
   useEffect(() => {
-    if (!authLoading && !user) navigate('/auth');
-  }, [user, authLoading, navigate]);
+    if (!authLoading && !userId) navigate('/auth');
+  }, [userId, authLoading, navigate]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
@@ -205,59 +214,95 @@ export default function VotePage() {
     return () => { void supabase.removeChannel(channel); };
   }, [id, fetchData, navigate]);
 
-  // Countdown timer
-  useEffect(() => {
-    if (!deadline) return;
-    if (timerRef.current) clearInterval(timerRef.current);
+  const currentItem = items[currentPos];
+  const canFullscreen = Boolean(currentItem && !myPhotoIds.has(currentItem.photo_id) && currentItem.signedUrl);
 
-    const tick = () => {
-      const diff = Math.max(0, Math.floor((deadline.getTime() - Date.now()) / 1000));
-      setTimeLeft(diff);
+  // Close fullscreen if photo changes to own photo or missing
+  useEffect(() => {
+    if (!canFullscreen && isFullscreen) {
+      setIsFullscreen(false);
+    }
+  }, [canFullscreen, isFullscreen]);
+
+  // Keyboard shortcut: 'F' toggles fullscreen, 'Escape' exits fullscreen
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
+      if (e.key === 'f' || e.key === 'F') {
+        if (!canFullscreen) return;
+        e.preventDefault();
+        setIsFullscreen((prev) => !prev);
+      } else if (e.key === 'Escape' && isFullscreen) {
+        e.preventDefault();
+        setIsFullscreen(false);
+      }
     };
-    tick();
-    timerRef.current = setInterval(tick, 1000);
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [deadline]);
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canFullscreen, isFullscreen]);
 
   /* ── Cast vote ── */
   const castVote = async (photoId: string, score: number) => {
-    if (!round || !user || submitting) return;
+    if (!round || !userId || submitting) return;
     setSubmitting(true);
-    // Upsert vote
-    await supabase.from('votes').upsert({
+
+    const { error: voteErr } = await supabase.from('votes').upsert({
       round_id: round.id,
       photo_id: photoId,
-      voter_id: user.id,
+      voter_id: userId,
       score,
     }, { onConflict: 'round_id,photo_id,voter_id' });
 
-    setMyVotes(prev => new Map(prev).set(photoId, score));
-    setSubmitting(false);
+    if (!voteErr) {
+      const updatedVotes = new Map(myVotes).set(photoId, score);
+      setMyVotes(updatedVotes);
 
-    // Auto-advance to next unvoted photo
-    const nextPos = items.findIndex((item, i) => i > currentPos && !myVotes.has(item.photo_id) && !myPhotoIds.has(item.photo_id));
-    if (nextPos !== -1) setCurrentPos(nextPos);
+      // Auto-advance UI to next unvoted photo
+      const nextPos = items.findIndex(
+        (item, i) => i > currentPos && !updatedVotes.has(item.photo_id) && !myPhotoIds.has(item.photo_id),
+      );
+      if (nextPos !== -1) setCurrentPos(nextPos);
+
+      // Check if ALL joined members have finished voting; if so, auto-advance round
+      const { data: autoRes } = await supabase.rpc('try_auto_advance_round', {
+        p_round_id: round.id,
+      });
+
+      const res = autoRes as { advanced?: boolean; finished?: boolean } | null;
+      if (res?.advanced) {
+        if (res.finished) {
+          navigate(`/room/${id}/results`);
+        } else {
+          setCurrentPos(0);
+          void fetchData();
+        }
+      }
+    }
+
+    setSubmitting(false);
   };
 
-  /* ── Host: advance round ── */
+  /* ── Host: advance round manually ── */
   const advanceRound = async () => {
     if (!room || !round || hostBusy) return;
     setHostBusy(true);
     setHostError('');
 
     try {
-      // 1. Server-side tally across ALL voters (single source of truth)
       const tally = await tallyRoundResults(round.id);
       const qualifiers = new Set(tally.filter((r) => r.qualifies).map((r) => r.contestant_id));
 
-      // If 1 or fewer qualifiers remain, contest is complete
       if (qualifiers.size <= 1) {
         await supabase.from('rooms').update({ status: 'finished' }).eq('id', room.id);
         navigate(`/room/${id}/results`);
         return;
       }
 
-      // 2. Get remaining photos belonging to qualifiers only
       const { data: ownerRows, error: ownerErr } = await supabase
         .from('photo_owners')
         .select('photo_id, owner_id')
@@ -280,7 +325,6 @@ export default function VotePage() {
         return;
       }
 
-      // 3. Create next round
       const nextNumber = round.number + 1;
       const { data: newRound, error: roundErr } = await supabase
         .from('rounds')
@@ -297,14 +341,12 @@ export default function VotePage() {
 
       if (roundErr || !newRound) throw new Error(roundErr?.message ?? 'Failed to create next round');
 
-      // 4. Fisher-Yates shuffle & insert round_items
       const shuffled = shuffleArray(qualifierPhotos);
       const { error: itemsErr } = await supabase.from('round_items').insert(
         shuffled.map((photoId, i) => ({ round_id: newRound.id, photo_id: photoId, position: i })),
       );
       if (itemsErr) throw new Error(itemsErr.message);
 
-      // 5. Update room_state
       await supabase.from('room_state').update({
         phase: 'voting',
         round_no: nextNumber,
@@ -312,6 +354,7 @@ export default function VotePage() {
         updated_at: new Date().toISOString(),
       }).eq('room_id', room.id);
 
+      setCurrentPos(0);
       await fetchData();
     } catch (err: unknown) {
       setHostError(err instanceof Error ? err.message : t('common.error'));
@@ -357,8 +400,7 @@ export default function VotePage() {
     );
   }
 
-  const isHost = room.host_id === user?.id;
-  const currentItem = items[currentPos];
+  const isHost = room.host_id === userId;
   const votedCount = items.filter(it => myVotes.has(it.photo_id)).length;
   const eligibleCount = items.filter(it => !myPhotoIds.has(it.photo_id)).length;
   const allVoted = votedCount >= eligibleCount;
@@ -377,17 +419,6 @@ export default function VotePage() {
               <Badge variant="success">{t('room.status.live')}</Badge>
             </div>
           </div>
-          {timeLeft !== null && (
-            <div
-              className="rounded-btn px-4 py-2 text-center font-mono text-2xl font-bold"
-              style={{
-                backgroundColor: timeLeft <= 10 ? 'var(--color-danger)' : 'var(--color-surface)',
-                color: timeLeft <= 10 ? 'white' : 'var(--color-ink)',
-              }}
-            >
-              {String(Math.floor(timeLeft / 60)).padStart(2, '0')}:{String(timeLeft % 60).padStart(2, '0')}
-            </div>
-          )}
         </div>
 
         {/* Progress */}
@@ -456,12 +487,30 @@ export default function VotePage() {
             ) : (
               <>
                 {currentItem.signedUrl ? (
-                  <img
-                    src={currentItem.signedUrl}
-                    alt={t('vote.photo_n', { n: currentPos + 1 })}
-                    className="w-full object-contain"
-                    style={{ maxHeight: '60vh', backgroundColor: '#000' }}
-                  />
+                  <div className="relative" style={{ backgroundColor: '#000' }}>
+                    <img
+                      src={currentItem.signedUrl}
+                      alt={t('vote.photo_n', { n: currentPos + 1 })}
+                      onClick={() => setIsFullscreen((prev) => !prev)}
+                      className="w-full cursor-zoom-in object-contain select-none"
+                      style={{ maxHeight: '60vh', backgroundColor: '#000' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsFullscreen(true)}
+                      aria-label={t('vote.fullscreen')}
+                      title={`${t('vote.fullscreen')} (F)`}
+                      className="absolute end-3 top-3 flex h-9 w-9 items-center justify-center rounded-btn text-white transition-opacity hover:opacity-90"
+                      style={{ backgroundColor: 'rgba(0,0,0,0.65)' }}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4">
+                        <polyline points="15 3 21 3 21 9" />
+                        <polyline points="9 21 3 21 3 15" />
+                        <line x1="21" y1="3" x2="14" y2="10" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                      </svg>
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex h-64 items-center justify-center" style={{ backgroundColor: 'var(--color-surface)' }}>
                     <Spinner className="h-8 w-8" />
@@ -548,7 +597,6 @@ export default function VotePage() {
               {t('vote.host_note')}
             </p>
 
-            {/* Participant management during live contest */}
             {members.some((m) => m.user_id !== room.host_id) && (
               <div className="mt-5 border-t pt-4" style={{ borderColor: 'var(--color-line)' }}>
                 <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--color-muted)' }}>
@@ -567,6 +615,43 @@ export default function VotePage() {
           </Card>
         )}
       </div>
+
+      {/* Fullscreen photo overlay */}
+      {isFullscreen && currentItem?.signedUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setIsFullscreen(false)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 p-4"
+        >
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setIsFullscreen(false); }}
+            aria-label={t('vote.exit_fullscreen')}
+            title={`${t('vote.exit_fullscreen')} (F)`}
+            className="absolute end-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-btn text-white transition-opacity hover:opacity-80"
+            style={{ backgroundColor: 'rgba(255,255,255,0.15)' }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5">
+              <polyline points="4 14 10 14 10 20" />
+              <polyline points="20 10 14 10 14 4" />
+              <line x1="14" y1="10" x2="21" y2="3" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          </button>
+
+          <img
+            src={currentItem.signedUrl}
+            alt={t('vote.photo_n', { n: currentPos + 1 })}
+            onClick={(e) => { e.stopPropagation(); setIsFullscreen(false); }}
+            className="max-h-[88dvh] max-w-full cursor-zoom-out object-contain select-none"
+          />
+
+          <p className="mt-3 text-xs text-white/70">
+            {t('vote.fullscreen_hint')}
+          </p>
+        </div>
+      )}
     </PageLayout>
   );
 }

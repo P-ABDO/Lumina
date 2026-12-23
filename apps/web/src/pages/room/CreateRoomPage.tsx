@@ -40,7 +40,6 @@ export default function CreateRoomPage() {
   const [step, setStep] = useState<Step>(1);
   const [title, setTitle] = useState('');
   const [photosPerMember, setPhotosPerMember] = useState(5);
-  const [secondsPerPhoto, setSecondsPerPhoto] = useState(30);
   const [maxAudience, setMaxAudience] = useState(3);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -87,7 +86,7 @@ export default function CreateRoomPage() {
           title: title.trim(),
           code,
           photos_per_member: photosPerMember,
-          seconds_per_photo: secondsPerPhoto,
+          seconds_per_photo: 30,
           max_audience: maxAudience,
           status: 'collecting',
         })
@@ -214,23 +213,6 @@ export default function CreateRoomPage() {
                 </div>
               </div>
 
-              {/* Seconds per photo */}
-              <div>
-                <label className="mb-2 block text-sm font-medium" style={{ color: 'var(--color-ink)' }}>
-                  {t('create.seconds_per_photo')}:{' '}
-                  <strong style={{ color: 'var(--color-accent)' }}>{secondsPerPhoto}s</strong>
-                </label>
-                <input
-                  type="range" min={10} max={120} step={5}
-                  value={secondsPerPhoto}
-                  onChange={(e) => setSecondsPerPhoto(Number(e.target.value))}
-                  className="w-full"
-                />
-                <div className="mt-1 flex justify-between text-xs" style={{ color: 'var(--color-muted)' }}>
-                  <span>10s</span><span>120s</span>
-                </div>
-              </div>
-
               {/* Max audience — with description */}
               <div>
                 <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--color-ink)' }}>
@@ -266,7 +248,6 @@ export default function CreateRoomPage() {
                 style={{ backgroundColor: 'var(--color-canvas)', color: 'var(--color-muted)' }}
               >
                 <p>{photosPerMember} {t('create.summary_photos')}</p>
-                <p>{secondsPerPhoto}s {t('create.summary_time')}</p>
                 <p>{t('create.summary_audience', { n: maxAudience })}</p>
               </div>
 
