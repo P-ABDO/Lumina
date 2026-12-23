@@ -51,9 +51,6 @@ export default function JoinPage() {
 
     setLoading(true);
 
-    // Only refreshes if token is expired or within 120s of expiry
-    await ensureFreshSession().catch(() => false);
-
     const { data, error: err } = await supabase
       .from('rooms')
       .select('id, title, photos_per_member, max_audience, status')

@@ -51,11 +51,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const setFromSession = useCallback((session: Session | null, expired = false) => {
-    setState({
-      user: session?.user ?? null,
-      session,
-      loading: false,
-      sessionExpired: expired,
+    setState((prev) => {
+      const nextUser = session?.user ?? null;
+      // Preserve existing user reference if the same user is still signed in
+      const sameUser =
+        prev.user &&
+        nextUser &&
+        prev.user.id === nextUser.id &&
+        prev.user.updated_at === nextUser.updated_at;
+
+      return {
+        user: sameUser ? prev.user : nextUser,
+        session,
+        loading: false,
+        sessionExpired: expired,
+      };
     });
   }, []);
 
